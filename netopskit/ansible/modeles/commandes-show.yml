@@ -1,0 +1,17 @@
+# Exécute des commandes « show » et affiche leur résultat. Ne modifie rien.
+- name: Commandes show
+  hosts: cisco
+  gather_facts: false
+  vars:
+    commandes:
+      - show version
+      - show ip interface brief
+  tasks:
+    - name: Exécuter les commandes
+      cisco.ios.ios_command:
+        commands: "{{ commandes }}"
+      register: resultat
+
+    - name: Afficher le résultat
+      ansible.builtin.debug:
+        var: resultat.stdout_lines

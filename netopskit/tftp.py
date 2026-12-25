@@ -1,0 +1,280 @@
+"""Serveur TFTP"""
+import os
+import queue
+import select
+import socket
+import struct
+import threading
+import time
+from typing import Any, Dict, Optional, Tuple
+
+# Protocole TFTP (RFC 1350, options RFC 2347)
+OPCODE_RRQ, OPCODE_WRQ, OPCODE_DATA, OPCODE_ACK, OPCODE_ERROR, OPCODE_OACK = range(1, 7)
+ERROR_NOT_DEFINED, ERROR_FILE_NOT_FOUND, ERROR_ACCESS_VIOLATION = range(3)
+ERROR_ILLEGAL_OPERATION, ERROR_FILE_EXISTS = 4, 6
+
+DEFAULT_BLKSIZE = 512  # RFC 1350 : taille imposée quand le client ne négocie rien
+MAX_ALLOWED_BLKSIZE = 8192
+MAX_RETRIES = 5
+INACTIVE_TIMEOUT = 300  # secondes
+
+
+class TFTPError(Exception):
+    """Refus à signaler au client avec un code d'erreur TFTP"""
+    def __init__(self, code, message):
+        super().__init__(message)
+        self.code = code
+
+
+class Channel:
+    """Échange avec un client sur le port d'écoute : Docker ne publie que celui-là, un port par transfert resterait injoignable"""
+    def __init__(self, sock, client_addr, request):
+        self.sock, self.client_addr, self.request = sock, client_addr, request
+        self.received = queue.Queue(100)
+        self.sendto = sock.sendto
+
+    def recvfrom(self, timeout):
+        try:
+            return self.received.get(timeout=timeout), self.client_addr
+        except queue.Empty:
+            raise socket.timeout from None
+
+
+class TFTPServer:
+    def __init__(self, root_dir, on_log, interface='0.0.0.0', port=69, timeout=5.0):
+        self.interface = interface
+        self.port = port
+        self.root_dir = os.path.realpath(root_dir)
+        self.timeout = timeout
+        self.transfers: Dict[str, Dict[str, Any]] = {}
+        self.uploads: Dict[str, Tuple[str, int]] = {}  # fichier en cours d'écriture -> client
+        self.channels: Dict[Tuple[str, int], Channel] = {}
+        self.lock = threading.Lock()
+        self.running = False
+        self.sock: Optional[socket.socket] = None
+        self.on_log = on_log
+        os.makedirs(self.root_dir, exist_ok=True)
+
+    def start(self):
+        """Ouvre le port (lève OSError s'il est indisponible) puis écoute dans un thread"""
+        sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        try:
+            sock.bind((self.interface, self.port))
+        except OSError:
+            sock.close()
+            raise
+        self.sock = sock
+        self.running = True
+        threading.Thread(target=self._serve, daemon=True).start()
+
+    def _serve(self):
+        while self.running:
+            try:
+                ready, _, _ = select.select([self.sock], [], [], 0.5)
+                if ready:
+                    data, client_addr = self.sock.recvfrom(MAX_ALLOWED_BLKSIZE + 4)
+                    self.dispatch(data, client_addr)
+            except (OSError, ValueError) as e:
+                if self.running:
+                    self.on_log("error", f"Erreur de réception : {e}")
+                    time.sleep(0.1)
+
+    def dispatch(self, data, client_addr):
+        channel = self.channels.get(client_addr)
+        if int.from_bytes(data[:2], 'big') in (OPCODE_DATA, OPCODE_ACK, OPCODE_ERROR, OPCODE_OACK):
+            if channel and not channel.received.full():
+                channel.received.put(data)
+        elif not channel or channel.request != data:  # Sinon demande répétée : le transfert en cours y répond déjà
+            self.channels[client_addr] = channel = Channel(self.sock, client_addr, data)
+            threading.Thread(target=self.handle_client, args=(channel, data, client_addr), daemon=True).start()
+
+    def stop(self):
+        """Arrête le serveur TFTP ; les transferts en cours s'interrompent"""
+        self.running = False
+        if self.sock:
+            self.sock.close()
+
+    def handle_client(self, sock: Channel, data: bytes, client_addr: Tuple[str, int]):
+        """Traite une demande de lecture ou d'écriture"""
+        client_id = f"{client_addr[0]}:{client_addr[1]}"
+        opcode = int.from_bytes(data[:2], 'big')
+        recorded = success = False
+        try:
+            if opcode not in (OPCODE_RRQ, OPCODE_WRQ):
+                raise TFTPError(ERROR_ILLEGAL_OPERATION, "Illegal TFTP operation")
+            filename, options = self.parse_tftp_request(data[2:])
+            direction = 'download' if opcode == OPCODE_RRQ else 'upload'
+            self.on_log("info", f"{client_id} : demande de {'lecture' if opcode == OPCODE_RRQ else 'écriture'} de {filename}")
+            filepath = self.resolve_path(filename)
+            self.record_transfer(client_id, filename, direction, int(options.get('tsize', 0)))
+            recorded = True
+            if opcode == OPCODE_RRQ:
+                self.send_file(sock, client_addr, filepath, options)
+            else:
+                self.receive_file(sock, client_addr, filepath, options)
+            success = True
+        except Exception as e:
+            self.on_log("error", f"{client_id} : {e}")
+            code = e.code if isinstance(e, TFTPError) else ERROR_NOT_DEFINED
+            try:
+                sock.sendto(struct.pack('!HH', OPCODE_ERROR, code) + str(e).encode('utf-8') + b'\x00', client_addr)
+            except OSError:
+                pass  # Le client est déjà parti
+        finally:
+            if self.channels.get(client_addr) is sock:
+                del self.channels[client_addr]
+        if recorded:
+            with self.lock:
+                self.transfers[client_id]['completed'] = True
+            self.on_log("success" if success else "error", f"Transfert {'réussi' if success else 'échoué'} pour {client_id}")
+
+    def parse_tftp_request(self, data: bytes) -> Tuple[str, Dict[str, str]]:
+        """Extrait le nom de fichier et les options supportées, ramenées à des valeurs sûres"""
+        parts = data.split(b'\x00')
+        if len(parts) < 3 or not parts[0]:
+            raise TFTPError(ERROR_ILLEGAL_OPERATION, "Invalid TFTP request")
+        options = {}
+        for key, value in zip(parts[2:-1:2], parts[3:-1:2]):
+            key = key.decode('utf-8', errors='replace').lower()
+            if not value.isdigit():
+                continue
+            number = int(value)
+            if key == 'blksize' and number >= 8:
+                options[key] = str(min(number, MAX_ALLOWED_BLKSIZE))
+            elif key == 'timeout' and 1 <= number <= 255:
+                options[key] = str(number)
+            elif key == 'tsize':
+                options[key] = str(number)
+        return parts[0].decode('utf-8'), options
+
+    def resolve_path(self, filename: str) -> str:
+        """Chemin réel du fichier demandé, refusé s'il sort du répertoire racine"""
+        path = os.path.realpath(os.path.join(self.root_dir, filename.replace('\\', '/').lstrip('/')))
+        try:
+            inside = os.path.commonpath([self.root_dir, path]) == self.root_dir
+        except ValueError:
+            inside = False
+        if not inside:
+            raise TFTPError(ERROR_ACCESS_VIOLATION, "Access violation")
+        return path
+
+    def _exchange(self, sock, client_addr, packet: bytes, opcode: int, block: int) -> bytes:
+        """Envoie un paquet jusqu'à recevoir la réponse attendue, et renvoie ses données"""
+        for _ in range(MAX_RETRIES):
+            sock.sendto(packet, client_addr)
+            deadline = time.monotonic() + self.timeout
+            while self.running:
+                remaining = deadline - time.monotonic()
+                if remaining <= 0:
+                    break
+                try:
+                    response, addr = sock.recvfrom(remaining)
+                except socket.timeout:
+                    break
+                if addr != client_addr or len(response) < 4:
+                    continue
+                received_opcode, received_block = struct.unpack('!HH', response[:4])
+                if received_opcode == OPCODE_ERROR:
+                    reason = response[4:].split(b'\x00')[0].decode('utf-8', errors='replace')
+                    raise ConnectionError(f"transfert refusé par le client ({reason})")
+                # Un doublon est ignoré : y répondre doublerait tous les paquets suivants
+                if (received_opcode, received_block) == (opcode, block):
+                    return response[4:]
+            if not self.running:
+                raise ConnectionError("serveur arrêté")
+        raise ConnectionError("le client ne répond plus")
+
+    @staticmethod
+    def _oack(options: Dict[str, str]) -> bytes:
+        return struct.pack('!H', OPCODE_OACK) + b''.join(
+            f"{key}\x00{value}\x00".encode() for key, value in options.items())
+
+    def send_file(self, sock, client_addr, filepath: str, options: Dict[str, str]):
+        if not os.path.isfile(filepath):
+            raise TFTPError(ERROR_FILE_NOT_FOUND, "File not found")
+        client_id = f"{client_addr[0]}:{client_addr[1]}"
+        size = os.path.getsize(filepath)
+        with self.lock:
+            self.transfers[client_id]['file_size'] = size
+        if 'tsize' in options:
+            options['tsize'] = str(size)
+        if options:
+            self._exchange(sock, client_addr, self._oack(options), OPCODE_ACK, 0)
+        blksize = int(options.get('blksize', DEFAULT_BLKSIZE))
+        block, sent = 1, 0
+        with open(filepath, 'rb') as f:
+            while True:
+                chunk = f.read(blksize)
+                self._exchange(sock, client_addr, struct.pack('!HH', OPCODE_DATA, block) + chunk, OPCODE_ACK, block)
+                sent += len(chunk)
+                self._update_transfer_progress(client_id, sent)
+                # Un bloc incomplet, même vide, marque la fin du fichier
+                if len(chunk) < blksize:
+                    return
+                block = (block + 1) % 65536
+
+    def receive_file(self, sock, client_addr, filepath: str, options: Dict[str, str]):
+        # Le TFTP n'a pas d'authentification : ne jamais écraser un fichier existant
+        if os.path.exists(filepath):
+            raise TFTPError(ERROR_FILE_EXISTS, "File already exists")
+        client_id = f"{client_addr[0]}:{client_addr[1]}"
+        partial = filepath + ".part"
+        with self.lock:
+            if filepath in self.uploads:
+                raise TFTPError(ERROR_FILE_EXISTS, "Upload already in progress")
+            self.uploads[filepath] = client_addr
+        try:
+            f = open(partial, 'wb')  # Un reste d'un transfert coupé par la fermeture est repris à zéro
+        except OSError as e:
+            del self.uploads[filepath]
+            raise TFTPError(ERROR_ACCESS_VIOLATION, f"Cannot create file ({e.strerror})")
+        blksize = int(options.get('blksize', DEFAULT_BLKSIZE))
+        reply = self._oack(options) if options else struct.pack('!HH', OPCODE_ACK, 0)
+        block, received = 1, 0
+        try:
+            with f:
+                while True:
+                    chunk = self._exchange(sock, client_addr, reply, OPCODE_DATA, block)
+                    f.write(chunk)
+                    received += len(chunk)
+                    self._update_transfer_progress(client_id, received)
+                    reply = struct.pack('!HH', OPCODE_ACK, block)
+                    if len(chunk) < blksize:
+                        break
+                    block = (block + 1) % 65536
+            os.replace(partial, filepath)
+        finally:
+            if os.path.exists(partial):
+                os.remove(partial)
+            del self.uploads[filepath]
+        # shortcut: dernier ACK envoyé une seule fois, le renvoyer si des clients signalent une fausse erreur
+        sock.sendto(reply, client_addr)
+
+    def _update_transfer_progress(self, client_id: str, done: int) -> None:
+        with self.lock:
+            transfer = self.transfers[client_id]
+            transfer['progress'] = done
+            transfer['last_seen'] = time.time()
+            elapsed = time.time() - transfer['start_time']
+            if elapsed > 0 and done:
+                transfer['remaining_time'] = max(0, transfer['file_size'] - done) * elapsed / done
+
+    def record_transfer(self, client_id: str, filename: str, direction: str, file_size: int):
+        now = time.time()
+        with self.lock:
+            self.transfers[client_id] = {
+                'filename': filename, 'direction': direction, 'file_size': file_size, 'start_time': now, 'last_seen': now,
+                'progress': 0, 'completed': False, 'remaining_time': None,
+            }
+
+    def get_transfers(self) -> Dict[str, Dict[str, Any]]:
+        """Transferts récents ; oublie les clients inactifs"""
+        with self.lock:
+            limit = time.time() - INACTIVE_TIMEOUT
+            expired = [client_id for client_id, transfer in self.transfers.items() if transfer['last_seen'] < limit]
+            for client_id in expired:
+                del self.transfers[client_id]
+            transfers = {client_id: dict(transfer) for client_id, transfer in self.transfers.items()}
+        for client_id in expired:
+            self.on_log("info", f"Client déconnecté: {client_id}")
+        return transfers

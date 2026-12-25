@@ -1,0 +1,13 @@
+# Relève la charge et l'espace disque des serveurs Linux. Ne modifie rien.
+- name: État des serveurs Linux
+  hosts: serveur
+  gather_facts: false
+  tasks:
+    - name: Lire la charge et les disques
+      ansible.builtin.raw: uptime; df -h
+      register: resultat
+      changed_when: false
+
+    - name: Afficher le résultat
+      ansible.builtin.debug:
+        var: resultat.stdout_lines

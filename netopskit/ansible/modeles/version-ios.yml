@@ -1,0 +1,17 @@
+# Vérifie que chaque équipement a la version IOS attendue ; échoue sur les autres. Ne modifie rien.
+- name: Vérifier la version IOS
+  hosts: cisco
+  gather_facts: false
+  vars:
+    version_attendue: "15.2"
+  tasks:
+    - name: Lire la version
+      cisco.ios.ios_command:
+        commands: show version
+      register: resultat
+
+    - name: Comparer à la version attendue
+      ansible.builtin.assert:
+        that: version_attendue in resultat.stdout[0]
+        success_msg: Version conforme
+        fail_msg: "Version différente de {{ version_attendue }}"

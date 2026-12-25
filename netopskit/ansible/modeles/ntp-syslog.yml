@@ -1,0 +1,15 @@
+# Applique les mêmes serveurs NTP et Syslog à tous les équipements Cisco.
+- name: NTP et Syslog
+  hosts: cisco
+  gather_facts: false
+  vars:
+    serveur_ntp: 192.168.1.10
+    serveur_syslog: 192.168.1.20
+  tasks:
+    - name: Configurer NTP et Syslog
+      cisco.ios.ios_config:
+        lines:
+          - "ntp server {{ serveur_ntp }}"
+          - "logging host {{ serveur_syslog }}"
+          - logging trap informational
+        save_when: changed

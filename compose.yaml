@@ -1,0 +1,27 @@
+name: netopskit
+
+services:
+  netopskit:
+    image: ghcr.io/cyber-lex/netopskit_web:latest  # Téléchargée ; construite sur place si elle est introuvable
+    build: .
+    container_name: netopskit
+    restart: unless-stopped
+    ports:
+      - "${NETOPSKIT_BIND:-127.0.0.1}:${NETOPSKIT_PORT:-8080}:8080"
+      - "${NETOPSKIT_TFTP:-69}:69/udp"
+      - "${NETOPSKIT_SYSLOG:-514}:514/udp"
+    environment:
+      TZ: ${TZ:-Europe/Paris}
+      NETOPSKIT_PASSWORD: ${NETOPSKIT_PASSWORD:-}
+    volumes:
+      - donnees:/data
+      # Sauvegardes sur un NAS monté sur la machine :
+      # - /mnt/nas/netopskit:/data/backups
+    # Câble console branché sur le serveur (Linux uniquement) :
+    # devices:
+    #   - /dev/ttyUSB0:/dev/ttyUSB0
+    security_opt:
+      - no-new-privileges:true
+
+volumes:
+  donnees:
