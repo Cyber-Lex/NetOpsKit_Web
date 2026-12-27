@@ -44,8 +44,8 @@ const EMPTY = `- name: Nouveau playbook
 const STATES = { running: ["soft", "En cours"], success: ["ok", "Réussi"], error: ["bad", "Échec"] };
 const state = status => h("span", { class: STATES[status][0] }, STATES[status][1]);
 
-function codeEditor() {
-  const text = h("textarea", { rows: 26, wrap: "off", spellcheck: "false", autocapitalize: "off", "aria-label": "Contenu du playbook", "aria-describedby": "aide-editeur" });
+export function codeEditor(label = "Contenu du playbook", rows = 26, help = "aide-editeur") {
+  const text = h("textarea", { rows, wrap: "off", spellcheck: "false", autocapitalize: "off", "aria-label": label, "aria-describedby": help });
   const numbers = h("pre", { "aria-hidden": "true" });
   let wrong = null, leave = false;
   const draw = () => {

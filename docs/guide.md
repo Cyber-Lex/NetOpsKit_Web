@@ -38,9 +38,24 @@ L'outil Ansible crée, importe, vérifie et lance des playbooks sur les équipem
 - « Simulation » correspond à `--check --diff`. Les commandes `show` sont exécutées quand même.
 - Un playbook peut exécuter des commandes dans le conteneur de NetOpsKit, et donc y lire tous les identifiants enregistrés. N'importez que des playbooks de confiance.
 
+## Déploiement Windows
+
+Prépare un fichier `autounattend.xml` pour Windows 10 ou 11, avec comptes, réglages, logiciels et scripts.
+
+1. Partez d'un modèle ou d'une configuration vide, puis parcourez les rubriques. Le mode avancé ajoute des réglages sans perdre les autres.
+2. Dans « Résumé et génération », corrigez les erreurs et téléchargez le pack ZIP.
+3. Copiez `autounattend.xml` et `Resources/` à la racine de la clé USB d'installation. Pour une VM, mettez-les dans une petite image ISO branchée en second lecteur.
+4. Essayez d'abord dans une VM neuve : disque vide de 64 Go, 4 Go de mémoire, UEFI, Secure Boot et TPM virtuel. Les journaux sont dans `C:\Windows\Setup\Scripts` et `C:\Windows\Panther`.
+
+- Par défaut, le disque se choisit à la main. L'effacement automatique demande une confirmation à chaque export, et refuse un disque USB ou un disque déjà partitionné.
+- Les mots de passe et la clé de produit restent dans le navigateur : ils ne sont ni enregistrés, ni mis dans le JSON. Le fichier XML, lui, les contient de façon lisible, même encodés : effacez-le de la clé après usage.
+- N'écrivez pas de mot de passe dans un script : son texte est enregistré tel quel, chiffré sur le serveur mais lisible dans le brouillon du navigateur et dans les exports.
+- Dans un XML importé, les mots de passe et les commandes qui semblent en contenir sont vidés à l'enregistrement. L'export est alors bloqué : importez de nouveau l'original, ou retirez ces éléments.
+- NetOpsKit n'exécute aucun script. Il signale les commandes courantes qui effacent un disque, mais ne juge pas le reste : relisez tout fichier venu d'ailleurs.
+
 ## Données
 
-Tout est dans le volume `donnees` (`/data`) : base SQLite, sauvegardes, fichiers TFTP, journaux Syslog. Les mots de passe, les clés SSH, les configurations générées et les playbooks y sont chiffrés avec `/data/secret.key` ; sans ce fichier ils sont perdus, copiez donc le volume entier :
+Tout est dans le volume `donnees` (`/data`) : base SQLite, sauvegardes, fichiers TFTP, journaux Syslog. Les mots de passe, les clés SSH, les configurations générées, les playbooks et les éléments du déploiement Windows y sont chiffrés avec `/data/secret.key` ; sans ce fichier ils sont perdus, copiez donc le volume entier :
 
 ```sh
 docker compose stop

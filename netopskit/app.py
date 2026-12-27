@@ -12,11 +12,11 @@ import time
 from contextlib import asynccontextmanager
 from datetime import datetime
 from pathlib import Path
-from typing import Any, Literal
+from typing import Annotated, Any, Literal
 from urllib.parse import quote, urlsplit
 
 import psutil
-from fastapi import FastAPI, HTTPException, Request, Response, WebSocket, WebSocketDisconnect
+from fastapi import Body, FastAPI, HTTPException, Request, Response, WebSocket, WebSocketDisconnect
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
@@ -767,6 +767,68 @@ def read_playbook_run(run_id: int):
 def remove_playbook_run(run_id: int):
     store.run("DELETE FROM playbook_runs WHERE id = ? AND status != 'running'", run_id)
     hub.publish("playbooks")
+    return {}
+
+
+# Déploiement Windows : le serveur range des documents, il n'en lit ni n'en exécute le contenu
+class WindowsItem(BaseModel):
+    kind: Literal["config", "script", "pack", "model"]
+    name: str = Field(min_length=1, max_length=100)
+    description: str = Field("", max_length=500)
+    tags: str = Field("", max_length=200)
+    content: dict
+
+
+def windows_values(data):
+    content = json.dumps(data.content, ensure_ascii=False)
+    if len(content) > 2_000_000:
+        raise ValueError("Cet élément dépasse 2 Mo")
+    # Chiffré : un script personnalisé peut contenir un secret
+    return {**data.model_dump(exclude={"content"}), "content": store.encrypt(content), "updated_at": now()}
+
+
+def one_windows_item(item_id):
+    return found(store.row("SELECT * FROM windows_items WHERE id = ?", item_id), "Cet élément n'existe plus")
+
+
+@app.get("/api/windows")
+def list_windows():
+    return {"items": store.rows("SELECT id, kind, name, description, tags, updated_at FROM windows_items ORDER BY updated_at DESC, id DESC"),
+            "favourites": store.setting("windows_favourites", [])}
+
+
+@app.post("/api/windows")
+def add_windows_item(data: WindowsItem):
+    item_id = store.insert("windows_items", **windows_values(data))
+    hub.publish("windows")
+    return {"id": item_id}
+
+
+@app.put("/api/windows/favourites")
+def set_windows_favourites(data: list[Annotated[str, Field(max_length=200)]] = Body(max_length=2000)):
+    store.set_setting("windows_favourites", list(dict.fromkeys(data)))
+    hub.publish("windows")
+    return {}
+
+
+@app.get("/api/windows/{item_id}")
+def read_windows_item(item_id: int):
+    row = one_windows_item(item_id)
+    return {**row, "content": json.loads(store.decrypt(row["content"]))}
+
+
+@app.put("/api/windows/{item_id}")
+def edit_windows_item(item_id: int, data: WindowsItem):
+    one_windows_item(item_id)
+    store.update("windows_items", item_id, **windows_values(data))
+    hub.publish("windows")
+    return {}
+
+
+@app.delete("/api/windows/{item_id}")
+def remove_windows_item(item_id: int):
+    store.run("DELETE FROM windows_items WHERE id = ?", item_id)
+    hub.publish("windows")
     return {}
 
 

@@ -7,9 +7,10 @@ import { mapPage } from "./map.js";
 import { maintenancePage, tftpPage, updatePage } from "./operations.js";
 import { consolePage, sshPage } from "./sessions.js";
 import { syslogPage } from "./syslog.js";
+import { windowsPage } from "./windows/page.js";
 
 const PAGES = { accueil: ["Accueil", homePage], inventaire: ["Inventaire", inventoryPage], ssh: ["SSH", sshPage], console: ["Console", consolePage], base: ["Base", basePage], switch: ["Switch", switchPage], cme: ["CME", cmePage],
-  stormshield: ["Stormshield", stormshieldPage], maintenance: ["Maintenance", maintenancePage], "mise-a-jour": ["Mise à jour", updatePage], tftp: ["TFTP", tftpPage], syslog: ["Syslog", syslogPage], supervision: ["Supervision", mapPage], ansible: ["Ansible", ansiblePage],
+  stormshield: ["Stormshield", stormshieldPage], maintenance: ["Maintenance", maintenancePage], "mise-a-jour": ["Mise à jour", updatePage], tftp: ["TFTP", tftpPage], syslog: ["Syslog", syslogPage], supervision: ["Supervision", mapPage], ansible: ["Ansible", ansiblePage], windows: ["Déploiement Windows", windowsPage],
   historique: ["Historique", historyPage], parametres: ["Paramètres", settingsPage] };
 const built = {}, links = {};
 let current, main, side, server;
@@ -68,7 +69,7 @@ const EVENTS = {
   states: data => { S.states = data.states; emit("states"); },
   services: data => { S.tftp = data.tftp; S.syslog = data.syslog; emit("services"); },
   inventory: () => act(null, async () => { const { devices, links, keys } = await api("GET", "state"); Object.assign(S, { devices, links, keys }); emit("devices"); }),
-  syslog: data => emit("syslog", data), tftp: () => emit("tftp"), tasks: () => emit("tasks"), playbooks: () => emit("playbooks"), operation: () => emit("jobs_done"),
+  syslog: data => emit("syslog", data), tftp: () => emit("tftp"), tasks: () => emit("tasks"), playbooks: () => emit("playbooks"), windows: () => emit("windows"), operation: () => emit("jobs_done"),
 };
 
 function listen(first = true) {

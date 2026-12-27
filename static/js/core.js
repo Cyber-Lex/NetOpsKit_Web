@@ -22,7 +22,7 @@ export function svg(tag, attributes = {}, ...children) {
 
 export const COLORS = {
   SSH: "#dcdccf", Console: "#8fd0ee", Base: "#d2b96a", Switch: "#8fbf5a", CME: "#f0953f", Stormshield: "#7aa7ec", Maintenance: "#b8a0e2",
-  "Mise à jour": "#4fc0b0", TFTP: "#cb9068", Syslog: "#ead94c", Supervision: "#e48bb3", Ansible: "#a5e3c0",
+  "Mise à jour": "#4fc0b0", TFTP: "#cb9068", Syslog: "#ead94c", Supervision: "#e48bb3", Ansible: "#a5e3c0", "Déploiement Windows": "#9fa8f5",
   Accueil: "#d2b96a", Inventaire: "#d2b96a", Historique: "#d2b96a", Paramètres: "#d2b96a",
 };
 export const KIND_COLORS = { PC: "#dcdccf", Routeur: "#f0953f", Switch: "#8fbf5a", "Switch L3": "#4fc0b0", Firewall: "#b8a0e2", Serveur: "#7aa7ec", Autre: "#b1b3a2" };
@@ -41,6 +41,17 @@ const ICONS = {
   Syslog: ["M4 3h16a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2z", "M6.5 8h.01M6.5 12h.01M6.5 16h.01M10.5 8h7M10.5 12h7M10.5 16h4"],
   Supervision: ["M9 2h6v6H9zM2 16h6v6H2zM16 16h6v6h-6z", "M12 8v4M5 16v-4h14v4"],
   Ansible: ["M6 3h14v18H6a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2z", "M8 3v18M12 8.5v7l5-3.5z"],
+  "Déploiement Windows": ["M3 3h18v13H3z", "M8 21h8M12 16v5M12 6v6.5M9.5 10l2.5 2.5 2.5-2.5"],
+  Région: ["M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20z", "M2 12h20M12 2c3 3 4 6.5 4 10s-1 7-4 10c-3-3-4-6.5-4-10s1-7 4-10z"],
+  Disque: ["M12 3c5 0 8 1.3 8 3v12c0 1.7-3 3-8 3s-8-1.3-8-3V6c0-1.7 3-3 8-3z", "M4 6c0 1.7 3 3 8 3s8-1.3 8-3M4 12c0 1.7 3 3 8 3s8-1.3 8-3"],
+  Comptes: ["M9 3a4 4 0 1 1 0 8 4 4 0 0 1 0-8zM2 21c0-4 3-7 7-7s7 3 7 7z", "M16 3.5a4 4 0 0 1 0 7M18.5 14.5c2 1 3.5 3.5 3.5 6.5"],
+  Apparence: ["M12 2.5a9.5 9.5 0 1 0 0 19c1.5 0 2-1 1.5-2-.8-1.800.3-3.5 2.5-3.5h2.5c2 0 3-1.5 3-3.5 0-5.5-4.3-10-9.5-10z", "M7.5 11.5h.01M10 7.5h.01M14.5 7h.01M17.5 10.5h.01"],
+  Applications: ["M3 3h7.5v7.5H3zM13.5 3H21v7.5h-7.5zM3 13.5h7.5V21H3zM13.5 13.5H21V21h-7.5z", ""],
+  Fonctionnalités: ["M12 2l9 5v10l-9 5-9-5V7z", "M3 7l9 5 9-5M12 12v10"],
+  Confidentialité: ["M5 10h14v11H5z", "M8 10V7a4 4 0 0 1 8 0v3M12 14.5v2.5"],
+  Logiciels: ["M3 15h18v6H3z", "M12 3v9M8 8.5l4 4 4-4M17 18h.01"],
+  Scripts: ["M4 3h16v18H4z", "M9.5 9L7 12l2.5 3M14.5 9l2.5 3-2.5 3"],
+  Résumé: ["M5 3h14v19H5z", "M8.5 9l1.5 1.5L12.5 8M8.5 15.5L10 17l2.5-2.5M15 10h1M15 16h1"],
   Accueil: ["M4 10l8-7 8 7v10a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1z", "M9.5 21v-7h5v7"],
   Inventaire: ["M3 3h18v7H3zM3 14h18v7H3z", "M7 6.5h.01M7 17.5h.01M12 6.5h5M12 17.5h5"],
   Historique: ["M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20z", "M12 6v6l4 2"],

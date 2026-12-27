@@ -110,6 +110,7 @@ Un seul conteneur qui réunit les outils du quotidien pour gérer des routeurs, 
 | **TFTP** et **Syslog** | Serveurs intégrés, à démarrer d'un clic |
 | **Supervision** | Carte du réseau, découverte par scan et état en direct par ping ; une adresse IP suffit |
 | **Ansible** | Écrit, vérifie, simule et lance des playbooks sur l'inventaire |
+| **Déploiement Windows** | Prépare une installation automatique de Windows 10 ou 11 : comptes, réglages, logiciels et scripts |
 
 ---
 
@@ -152,6 +153,7 @@ flowchart LR
 | Ouvrir l'accès au réseau | [Accès depuis d'autres postes](docs/guide.md#accès-depuis-dautres-postes) |
 | Câble console | [Console série](docs/guide.md#console-série) |
 | Groupes, modèles et collections | [Playbooks Ansible](docs/guide.md#playbooks-ansible) |
+| Installer Windows automatiquement | [Déploiement Windows](docs/guide.md#déploiement-windows) |
 | Copier et restaurer les données | [Données](docs/guide.md#données) |
 
 ---
@@ -162,6 +164,7 @@ flowchart LR
 git clone https://github.com/Cyber-Lex/NetOpsKit_Web.git
 cd NetOpsKit_Web
 docker compose up -d --build      # construit l'image depuis vos sources
+node --test tests/*.test.mjs      # vérifie le module Windows (Node 22 ou plus récent)
 ```
 
 Signalez un problème ou proposez une idée dans les [issues](https://github.com/Cyber-Lex/NetOpsKit_Web/issues). N'y collez ni mot de passe, ni configuration réelle.

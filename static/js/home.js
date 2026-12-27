@@ -8,6 +8,7 @@ export const TOOLS = {
   "Se connecter": [["SSH", "ssh"], ["Console", "console"]],
   "Générer une configuration": [["Base", "base"], ["Switch", "switch"], ["CME", "cme"], ["Stormshield", "stormshield"]],
   "Exploiter le réseau": [["Maintenance", "maintenance"], ["Mise à jour", "mise-a-jour"], ["TFTP", "tftp"], ["Syslog", "syslog"], ["Supervision", "supervision"], ["Ansible", "ansible"]],
+  "Préparer des postes": [["Déploiement Windows", "windows"]],
 };
 
 export function homePage() {
